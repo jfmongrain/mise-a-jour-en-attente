@@ -9,7 +9,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageList from 'resource:///org/gnome/shell/ui/messageList.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
-const CHECK_INTERVAL_SECONDS = 15 * 60;
+// Filet de sécurité : la détection se fait en temps réel, voir _startMonitoring().
+const FALLBACK_INTERVAL_SECONDS = 60 * 60;
 
 // « bootc status » exige les droits root. On regarde donc le marqueur que bootc
 // dépose quand une image est en attente (« staged »). /run est vidé à chaque
@@ -18,6 +19,7 @@ const STAGED_MARKERS = [
     '/run/composefs/staged-deployment', // bootc, backend composefs (Bluefin Dakota)
     '/run/ostree/staged-deployment', // bootc, backend ostree
 ];
+const MARKER_DIRS = STAGED_MARKERS.map(path => GLib.path_get_dirname(path));
 
 export default class PendingUpdateExtension extends Extension {
     enable() {
@@ -26,15 +28,19 @@ export default class PendingUpdateExtension extends Extension {
         this._pinToTop();
 
         this._cancellable = new Gio.Cancellable();
+        this._startMonitoring();
         this._check();
         this._timerId = GLib.timeout_add_seconds(
-            GLib.PRIORITY_DEFAULT, CHECK_INTERVAL_SECONDS, () => {
+            GLib.PRIORITY_DEFAULT, FALLBACK_INTERVAL_SECONDS, () => {
                 this._check();
                 return GLib.SOURCE_CONTINUE;
             });
     }
 
     disable() {
+        this._monitors.forEach(monitor => monitor.cancel());
+        this._monitors = null;
+
         this._cancellable.cancel();
         this._cancellable = null;
 
@@ -125,12 +131,57 @@ export default class PendingUpdateExtension extends Extension {
         }
     }
 
+    // Le noyau (inotify) nous prévient dès qu'un marqueur apparaît ou disparaît.
+    _startMonitoring() {
+        this._monitors = new Map();
+
+        // Le dossier d'un marqueur peut n'être créé qu'à la première mise à
+        // jour : on surveille /run pour commencer à le suivre à ce moment-là.
+        this._monitor('/run', (file, eventType) => {
+            const path = file.get_path();
+            if (eventType === Gio.FileMonitorEvent.CREATED && MARKER_DIRS.includes(path)) {
+                this._monitorMarkerDir(path);
+                this._check();
+            }
+        });
+
+        MARKER_DIRS.forEach(path => this._monitorMarkerDir(path));
+    }
+
+    _monitorMarkerDir(path) {
+        // bootc écrit un fichier temporaire puis le renomme : plutôt que de
+        // dépendre de la forme de l'événement, on vérifie à chaque changement.
+        this._monitor(path, () => this._check());
+    }
+
+    _monitor(path, onChanged) {
+        this._monitors.get(path)?.cancel();
+        this._monitors.delete(path);
+
+        const dir = Gio.File.new_for_path(path);
+        if (!dir.query_exists(null))
+            return;
+
+        try {
+            const monitor = dir.monitor_directory(Gio.FileMonitorFlags.NONE, null);
+            monitor.connect('changed',
+                (_monitor, file, _otherFile, eventType) => onChanged(file, eventType));
+            this._monitors.set(path, monitor);
+        } catch (e) {
+            // La vérification périodique prend le relais.
+            console.warn(`${this.uuid}: ${path}: ${e.message}`);
+        }
+    }
+
     async _check() {
         const cancellable = this._cancellable;
+        // Des événements rapprochés lancent plusieurs vérifications : seule la
+        // plus récente compte.
+        const check = this._latestCheck = {};
         const results = await Promise.all(
             STAGED_MARKERS.map(path => this._isStaged(path, cancellable)));
 
-        if (cancellable.is_cancelled())
+        if (cancellable.is_cancelled() || check !== this._latestCheck)
             return;
 
         if (results.includes(true)) {

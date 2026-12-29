@@ -8,7 +8,7 @@ Extension GNOME Shell pour les systèmes basés sur [bootc](https://github.com/b
 
 ### Fonctionnement
 
-- L'extension vérifie à l'ouverture de session, puis toutes les 15 minutes, si une image système est en attente. Elle n'a pas besoin des droits administrateur.
+- L'extension est prévenue par le noyau dès qu'une image système est mise en attente. Une vérification de secours a lieu à l'ouverture de session, puis toutes les heures. Elle n'a pas besoin des droits administrateur.
 - La notification reste en haut de la liste et ne peut pas être fermée. Elle disparaît après le redémarrage.
 - Les images seulement téléchargées (`bootc upgrade --download-only`) sont ignorées, car elles ne s'installent pas au redémarrage.
 - Les textes sont en français ou en anglais, selon la langue de GNOME.
@@ -53,7 +53,7 @@ GNOME Shell extension for [bootc](https://github.com/bootc-dev/bootc)-based syst
 
 ### How it works
 
-- The extension checks for a staged system image at login, then every 15 minutes. It does not need administrator rights.
+- The kernel notifies the extension as soon as a system image is staged. A fallback check runs at login, then every hour. It does not need administrator rights.
 - The notification stays at the top of the list and cannot be closed. It is gone after the restart.
 - Images that are only downloaded (`bootc upgrade --download-only`) are ignored, because they are not installed at restart.
 - Text is in French or English, depending on the GNOME language.
