@@ -1,0 +1,7 @@
+{
+  "uuid": "mise-a-jour-en-attente@zorglubis",
+  "name": "Mise à jour en attente",
+  "description": "Affiche une notification permanente lorsqu'une mise à jour système bootc est prête à être installée au prochain redémarrage.\n\nShows a persistent notification when a bootc system update is ready to be installed at the next restart.",
+  "shell-version": ["51"],
+  "gettext-domain": "mise-a-jour-en-attente"
+}
